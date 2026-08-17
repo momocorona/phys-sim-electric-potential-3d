@@ -691,7 +691,7 @@
                 }
                 else if (edge.type === 'slidewire') {
                     // 一様な抵抗線 (全体が斜面)
-                    circuitGroup.add(createPipe(pA, pB, edge.color, 0.25));
+                    circuitGroup.add(createPipe(pA, pB, edge.color, 0.2));
                     path.add(new THREE.LineCurve3(pA, pB));
                 }
                 else if (edge.type === 'galvanometer') {
