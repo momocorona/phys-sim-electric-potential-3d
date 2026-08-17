@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D電位シミュレータ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #0f172a; font-family: 'Inter', sans-serif; }
+        #canvas-container { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 10; pointer-events: none; }
+        .pointer-events-auto { pointer-events: auto; }
+        .sidebar-scroll { overflow-y: auto; max-height: calc(100vh - 2rem); }
+        /* スクロールバーのカスタマイズ */
+        .sidebar-scroll::-webkit-scrollbar { width: 6px; }
+        .sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+        .sidebar-scroll::-webkit-scrollbar-thumb { background-color: #475569; border-radius: 20px; }
+        canvas { display: block; outline: none; }
+    </style>
+</head>
+<body class="text-slate-200">
+
+    <div id="canvas-container"></div>
+
+    <div id="ui-layer" class="p-4 md:p-6 flex flex-col md:flex-row justify-between items-start gap-6">
+        
+        <!-- 左側サイドバー（コントロールパネル） -->
+        <div class="pointer-events-auto w-full md:w-80 flex flex-col gap-4 sidebar-scroll pb-10">
+            
+            <!-- タイトル -->
+            <div class="bg-slate-800/80 backdrop-blur-md p-4 rounded-xl border border-slate-700 shadow-xl">
+                <h1 class="text-lg font-bold text-white mb-1 flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-blue-400" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clip-rule="evenodd" />
+                    </svg>
+                    3D電位シミュレータ
+                </h1>
+                <p class="text-xs text-slate-400">回路中の電位を「高さ」として可視化</p>
+            </div>
+
+            <div class="bg-slate-800/80 backdrop-blur-md p-4 rounded-xl border border-slate-700 shadow-xl">
+                <!-- 回路選択 -->
+                <div class="mb-5">
+                    <div class="flex justify-between items-end mb-2">
+                        <label class="block text-sm font-medium text-white">回路パターンの選択</label>
+                        <button id="btn-reset" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-300 py-1 px-2 rounded flex items-center gap-1 transition-colors border border-slate-600">
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                            リセット
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 mb-2">
+                        <button class="circuit-btn active bg-blue-600 text-white text-xs py-2 rounded font-medium transition-colors shadow-sm" data-type="simple">基本</button>
+                        <button class="circuit-btn bg-slate-700 hover:bg-slate-600 text-white text-xs py-2 rounded font-medium transition-colors" data-type="series">直列</button>
+                        <button class="circuit-btn bg-slate-700 hover:bg-slate-600 text-white text-xs py-2 rounded font-medium transition-colors" data-type="parallel">並列</button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button class="circuit-btn bg-slate-700 hover:bg-slate-600 text-white text-xs py-2 rounded font-medium transition-colors" data-type="wheatstone">ブリッジ</button>
+                        <button class="circuit-btn bg-slate-700 hover:bg-slate-600 text-white text-xs py-2 rounded font-medium transition-colors" data-type="meter_bridge">メートルB</button>
+                        <button class="circuit-btn bg-slate-700 hover:bg-slate-600 text-white text-xs py-2 rounded font-medium transition-colors" data-type="potentiometer">電位差計</button>
+                    </div>
+                </div>
+
+                <!-- 2D回路図ビュー -->
+                <div class="mb-5 bg-slate-900/80 p-2 rounded-xl border border-slate-700 flex flex-col items-center shadow-inner">
+                    <span class="text-xs text-slate-400 w-full text-left mb-1 font-medium">2D 回路図</span>
+                    <canvas id="circuit-2d-canvas" width="260" height="180" class="rounded cursor-pointer"></canvas>
+                    <p class="text-[10px] text-slate-400 mt-2 text-center">※2D/3Dのノード（点）をタップでGND(0V)を変更</p>
+                </div>
+
+                <!-- パラメータ設定 -->
+                <div class="space-y-4 bg-slate-900/50 p-3 rounded-lg border border-slate-700/50 mb-5" id="params-container">
+                    <button id="btn-reset" class="text-[10px] bg-slate-700 hover:bg-slate-600 text-slate-300 py-1 px-2 rounded flex items-center gap-1 transition-colors border border-slate-600">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                        リセット
+                    </button>
+                    <!-- 動的スライダー: 可動接点 -->
+                    <div id="slider-pos-container" class="hidden p-3 bg-indigo-900/40 border border-indigo-500/50 rounded-lg mb-2 shadow-inner">
+                        <label class="flex justify-between text-sm font-bold text-indigo-300 mb-2">
+                            <span>可動接点 (スライダー)</span>
+                            <span id="val-pos" class="font-mono">50 %</span>
+                        </label>
+                        <input type="range" id="slider-pos" min="0.01" max="0.99" step="0.01" value="0.5" class="w-full accent-indigo-400">
+                        <p class="text-[10px] text-indigo-200 mt-1 text-right opacity-80">抵抗線上をスライドして平衡点を探す</p>
+                    </div>
+
+                    <!-- スライダー: 電源電圧 -->
+                    <div id="v-container" class="ctrl-group">
+                        <label class="flex justify-between text-sm font-medium mb-1">
+                            <span id="label-v">電源電圧 <span class="italic text-cyan-300">V</span></span>
+                            <span id="val-voltage" class="text-cyan-300 font-mono">5.0 V</span>
+                        </label>
+                        <input type="range" id="slider-voltage" min="1" max="10" step="0.1" value="5" class="w-full accent-cyan-500">
+                    </div>
+
+                    <!-- スライダー: 未知の起電力 Ex -->
+                    <div id="ex-container" class="ctrl-group hidden">
+                        <label class="flex justify-between text-sm font-medium mb-1">
+                            <span>未知の起電力 <span class="italic text-green-400">Ex</span></span>
+                            <span id="val-ex" class="text-green-400 font-mono">2.5 V</span>
+                        </label>
+                        <input type="range" id="slider-ex" min="0.5" max="9.5" step="0.1" value="2.5" class="w-full accent-green-500">
+                    </div>
+                    
+                    <div id="r1-container" class="ctrl-group">
+                        <label class="flex justify-between text-sm font-medium mb-1">
+                            <span>抵抗1 <span class="italic text-rose-400">R1</span></span>
+                            <span id="val-r1" class="text-rose-400 font-mono">5.0 Ω</span>
+                        </label>
+                        <input type="range" id="slider-r1" min="1" max="10" step="0.1" value="5" class="w-full accent-rose-500">
+                    </div>
+
+                    <div id="r2-container" class="ctrl-group hidden">
+                        <label class="flex justify-between text-sm font-medium mb-1">
+                            <span>抵抗2 <span class="italic text-orange-400">R2</span></span>
+                            <span id="val-r2" class="text-orange-400 font-mono">5.0 Ω</span>
+                        </label>
+                        <input type="range" id="slider-r2" min="1" max="10" step="0.1" value="5" class="w-full accent-orange-500">
+                    </div>
+
+                    <div id="r3-container" class="ctrl-group hidden">
+                        <label class="flex justify-between text-sm font-medium mb-1">
+                            <span>抵抗3 <span class="italic text-emerald-400">R3</span></span>
+                            <span id="val-r3" class="text-emerald-400 font-mono">5.0 Ω</span>
+                        </label>
+                        <input type="range" id="slider-r3" min="1" max="10" step="0.1" value="5" class="w-full accent-emerald-500">
+                    </div>
+
+                    <div id="r4-container" class="ctrl-group hidden">
+                        <label class="flex justify-between text-sm font-medium mb-1">
+                            <span>抵抗4 <span class="italic text-blue-400">R4</span></span>
+                            <span id="val-r4" class="text-blue-400 font-mono">5.0 Ω</span>
+                        </label>
+                        <input type="range" id="slider-r4" min="1" max="10" step="0.1" value="5" class="w-full accent-blue-500">
+                    </div>
+                </div>
+
+                <!-- 計算結果出力 -->
+                <div class="bg-slate-900/80 p-4 rounded-xl border border-slate-700 shadow-inner relative overflow-hidden">
+                    <div class="absolute top-0 left-0 w-1 h-full bg-yellow-400"></div>
+                    <div class="space-y-3 pl-2">
+                        <div class="flex justify-between items-baseline">
+                            <span class="text-sm font-medium">主回路の電流 <span class="italic text-yellow-300">I</span></span>
+                            <span id="val-i-total" class="text-xl font-bold text-yellow-300 font-mono tracking-wider">1.00 A</span>
+                        </div>
+                        <div id="ig-container" class="flex justify-between items-baseline hidden bg-purple-900/30 p-2 -mx-2 px-4 rounded border border-purple-500/30 transition-colors duration-300">
+                            <span class="text-sm font-medium text-purple-300">検流計の電流 <span class="italic">Ig</span></span>
+                            <span id="val-ig" class="text-lg font-bold text-purple-300 font-mono tracking-wider">0.00 A</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 凡例 (右下) -->
+        <div class="pointer-events-auto mt-auto ml-auto self-end">
+            <div class="bg-slate-800/80 backdrop-blur-md p-4 rounded-xl border border-slate-700 shadow-xl">
+                <div class="flex items-center gap-3 mb-2">
+                    <div class="w-3 h-3 rounded-full bg-blue-500"></div><span class="text-xs text-white">電源</span>
+                </div>
+                <div class="flex items-center gap-3 mb-2">
+                    <div class="w-3 h-3 rounded-full bg-rose-500"></div><span class="text-xs text-white">抵抗</span>
+                </div>
+                <div class="flex items-center gap-3 mb-2" id="legend-galvano" style="display:none;">
+                    <div class="w-3 h-3 rounded-full bg-purple-500 shadow-[0_0_8px_#a855f7]"></div><span class="text-xs text-white">検流計</span>
+                </div>
+                <div class="flex items-center gap-3 mb-2" id="legend-battery-ex" style="display:none;">
+                    <div class="w-3 h-3 rounded-full bg-green-500 shadow-[0_0_8px_#22c55e]"></div><span class="text-xs text-white">未知の電池</span>
+                </div>
+                <div class="flex items-center gap-3 mb-2">
+                    <div class="w-3 h-3 rounded-full bg-slate-400"></div><span class="text-xs text-white">導線</span>
+                </div>
+                <div class="flex items-center gap-3">
+                    <div class="w-3 h-3 rounded-full bg-yellow-400 shadow-[0_0_8px_#facc15]"></div><span class="text-xs text-white">電荷</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        // シミュレーションの状態管理
+        let state = {
+            circuitType: 'simple', 
+            voltage: 5.0,
+            voltage_ex: 2.5, // 未知の起電力
+            r1: 5.0,
+            r2: 5.0,
+            r3: 5.0,
+            r4: 5.0,
+            rg: 2.0,         // 検流計の内部抵抗
+            rw: 10.0,        // 一様な抵抗線の全抵抗
+            sliderPos: 0.5,  // 可動接点の位置 (0.01 ~ 0.99)
+            gndNodeIndex: 0, 
+            nodes: [],       
+            edges: [],       
+            currents: {}     
+        };
+
+        // 各回路パターンの定義 (2D座標 x, z と 接続情報)
+        const topologies = {
+            simple: {
+                nodes: [
+                    { x: -3, z: 2, name: 'A (-)' },
+                    { x: -3, z: -2, name: 'B (+)' },
+                    { x: 3, z: -2, name: 'C' },
+                    { x: 3, z: 2, name: 'D' }
+                ],
+                edges: [
+                    { type: 'battery', from: 0, to: 1 },
+                    { type: 'wire', from: 1, to: 2 },
+                    { type: 'resistor', from: 2, to: 3, resId: 'r1', color: 0xf43f5e },
+                    { type: 'wire', from: 3, to: 0 }
+                ]
+            },
+            series: {
+                nodes: [
+                    { x: -4, z: 2, name: 'A (-)' },
+                    { x: -4, z: -2, name: 'B (+)' },
+                    { x: 0, z: -2, name: 'C' },
+                    { x: 4, z: -2, name: 'D' },
+                    { x: 4, z: 2, name: 'E' },
+                    { x: 0, z: 2, name: 'F' }
+                ],
+                edges: [
+                    { type: 'battery', from: 0, to: 1 },
+                    { type: 'wire', from: 1, to: 2 },
+                    { type: 'resistor', from: 2, to: 3, resId: 'r1', color: 0xf43f5e },
+                    { type: 'wire', from: 3, to: 4 },
+                    { type: 'resistor', from: 4, to: 5, resId: 'r2', color: 0xf97316 },
+                    { type: 'wire', from: 5, to: 0 }
+                ]
+            },
+            parallel: {
+                nodes: [
+                    { x: -4, z: 0, name: 'A (-)' },
+                    { x: -4, z: -4, name: 'B (+)' },
+                    { x: -1, z: -4, name: 'C' },
+                    { x: -1, z: 0, name: 'D' },
+                    { x: 3, z: -4, name: 'E' },
+                    { x: 3, z: 0, name: 'F' }
+                ],
+                edges: [
+                    { type: 'battery', from: 0, to: 1 },
+                    { type: 'wire', from: 1, to: 2 },
+                    { type: 'resistor', from: 2, to: 3, resId: 'r1', color: 0xf43f5e },
+                    { type: 'wire', from: 3, to: 0 },
+                    { type: 'wire', from: 2, to: 4 },
+                    { type: 'resistor', from: 4, to: 5, resId: 'r2', color: 0xf97316 },
+                    { type: 'wire', from: 5, to: 3 }
+                ]
+            },
+            wheatstone: {
+                nodes: [
+                    { x: -5, z: 4, name: 'A (-)' },
+                    { x: -5, z: -4, name: 'B (+)' },
+                    { x: 0, z: -4, name: 'C' },
+                    { x: 0, z: 4, name: 'D' },
+                    { x: -3, z: 0, name: 'E' },
+                    { x: 3, z: 0, name: 'F' }
+                ],
+                edges: [
+                    { type: 'battery', from: 0, to: 1 },
+                    { type: 'wire', from: 1, to: 2 },
+                    { type: 'wire', from: 3, to: 0 },
+                    { type: 'resistor', from: 2, to: 4, resId: 'r1', color: 0xf43f5e },
+                    { type: 'resistor', from: 4, to: 3, resId: 'r2', color: 0xf97316 },
+                    { type: 'resistor', from: 2, to: 5, resId: 'r3', color: 0x10b981 },
+                    { type: 'resistor', from: 5, to: 3, resId: 'r4', color: 0x3b82f6 },
+                    { type: 'galvanometer', from: 4, to: 5, resId: 'rg', color: 0xa855f7 }
+                ]
+            },
+            meter_bridge: {
+                nodes: [
+                    { x: 0, z: -5, name: 'Top' },     // 上部の頂点 (RとRxの合流点)
+                    { x: -5, z: 1, name: 'a' },       // 抵抗線の左端
+                    { x: 5, z: 1, name: 'b' },        // 抵抗線の右端
+                    { x: -5, z: 5, name: 'Batt (+)'}, // 電源+
+                    { x: 5, z: 5, name: 'Batt (-)'},  // 電源-
+                    { x: 0, z: 1, name: 'c', isDynamic: true } // スライダー接点
+                ],
+                edges: [
+                    { type: 'resistor', from: 1, to: 0, resId: 'r1', color: 0xf43f5e }, // 左側の抵抗 (R)
+                    { type: 'resistor', from: 0, to: 2, resId: 'r2', color: 0xf97316 }, // 右側の抵抗 (Rx)
+                    { type: 'galvanometer', from: 0, to: 5, resId: 'rg', color: 0xa855f7 }, // 検流計 (G)
+                    { type: 'slidewire', from: 1, to: 5, resId: 'rw1', color: 0x10b981 }, // 抵抗線左 (ac) - エメラルド色に
+                    { type: 'slidewire', from: 5, to: 2, resId: 'rw2', color: 0x3b82f6 }, // 抵抗線右 (cb) - ブルー色に
+                    { type: 'wire', from: 1, to: 3 }, // aから電源+への導線
+                    { type: 'wire', from: 2, to: 4 }, // bから電源-への導線
+                    { type: 'battery', from: 4, to: 3 } // 電源 (Batt(-) から Batt(+))
+                ]
+            },
+            potentiometer: {
+                nodes: [
+                    { x: -4, z: -3, name: 'V0 (+)' },
+                    { x: 4, z: -3, name: 'V0 (-)' },
+                    { x: -4, z: 0, name: 'L' },
+                    { x: 4, z: 0, name: 'R' },
+                    { x: -4, z: 3, name: 'Ex (+)' },
+                    { x: -2, z: 3, name: 'Ex (-)' },
+                    { x: 0, z: 0, name: 'S', isDynamic: true } // Slider
+                ],
+                edges: [
+                    { type: 'battery', from: 1, to: 0 }, // Main battery
+                    { type: 'wire', from: 0, to: 2 },
+                    { type: 'wire', from: 1, to: 3 },
+                    { type: 'slidewire', from: 2, to: 6, resId: 'rw1', color: 0x10b981 }, // エメラルド色に
+                    { type: 'slidewire', from: 6, to: 3, resId: 'rw2', color: 0x3b82f6 }, // ブルー色に
+                    { type: 'wire', from: 2, to: 4 },
+                    { type: 'battery_ex', from: 5, to: 4 }, // Unknown EMF (opposing V0)
+                    { type: 'galvanometer', from: 5, to: 6, resId: 'rg', color: 0xa855f7 }
+                ]
+            }
+        };
+
+        // Three.js 関連の変数
+        let scene, camera, renderer, controls;
+        let circuitGroup = new THREE.Group();
+        let particleSystem = new THREE.Group();
+        let nodeLabels = new THREE.Group();
+        let paths = []; // 粒子アニメーション用のパス
+        let groundPlane, gridHelper;
+        
+        // レイキャスター (クリック判定用)
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        function init() {
+            // Three.js シーンセットアップ
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color('#1e293b'); // 少し明るい背景色に変更
+            scene.fog = new THREE.FogExp2('#1e293b', 0.015);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 15, 20); // カメラを少し引いて全体を見やすく
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxPolarAngle = Math.PI / 2 + 0.1; // 地下に行き過ぎないように制限
+
+            // 照明の強度を上げて明るくする
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+            scene.add(ambientLight);
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+            dirLight.position.set(5, 15, 5);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+
+            // 基準平面とグリッド (0V = 海抜0mを表現)
+            const groundGeo = new THREE.PlaneGeometry(40, 40); // 平面を広く
+            const groundMat = new THREE.MeshPhysicalMaterial({ 
+                color: 0x334155, transparent: true, opacity: 0.7, // 地面も少し明るく
+                roughness: 0.3, metalness: 0.1, depthWrite: false
+            });
+            groundPlane = new THREE.Mesh(groundGeo, groundMat);
+            groundPlane.rotation.x = -Math.PI / 2;
+            groundPlane.position.y = -0.05;
+            scene.add(groundPlane);
+
+            gridHelper = new THREE.GridHelper(40, 40, 0x64748b, 0x475569);
+            gridHelper.position.y = 0;
+            scene.add(gridHelper);
+
+            scene.add(circuitGroup);
+            scene.add(particleSystem);
+            scene.add(nodeLabels);
+
+            setupUIHandlers();
+            updateSimulation();
+            
+            // 3D空間のクリックイベント
+            window.addEventListener('pointerdown', onPointerDown);
+            window.addEventListener('resize', onWindowResize);
+
+            animate();
+        }
+
+        function solveCircuit() {
+            updateDynamicNodes(); // 可動接点の座標更新
+
+            const V = state.voltage;
+            const R1 = state.r1;
+            const R2 = state.r2;
+            const R3 = state.r3;
+            const R4 = state.r4;
+            const Rg = state.rg;
+            const topo = topologies[state.circuitType];
+            
+            // ★ パーティクル消失バグの修正: state.edges の初期化を計算前に行う
+            state.edges = topo.edges.map(e => ({ ...e }));
+
+            let rawPotentials = new Array(topo.nodes.length).fill(0);
+            let currents = {};
+
+            if (state.circuitType === 'simple') {
+                const I = V / R1;
+                currents.total = I;
+                rawPotentials[0] = 0; rawPotentials[1] = V;
+                rawPotentials[2] = V; rawPotentials[3] = 0; 
+                state.edges.forEach(e => {
+                    e.current = I;
+                });
+            }
+            else if (state.circuitType === 'series') {
+                const I = V / (R1 + R2);
+                currents.total = I;
+                const vMid = V - I * R1;
+                rawPotentials[0] = 0; rawPotentials[1] = V;
+                rawPotentials[2] = V; rawPotentials[3] = vMid;
+                rawPotentials[4] = vMid; rawPotentials[5] = 0;
+                state.edges.forEach(e => {
+                    e.current = I;
+                });
+            }
+            else if (state.circuitType === 'parallel') {
+                const i1 = V / R1;
+                const i2 = V / R2;
+                currents.total = i1 + i2;
+                
+                state.edges.forEach(e => {
+                    if (e.resId === 'r1') e.current = i1;
+                    else if (e.resId === 'r2') e.current = i2;
+                    else if (e.type === 'battery') e.current = currents.total;
+                    else if (e.from===1 && e.to===2) e.current = currents.total;
+                    else if (e.from===3 && e.to===0) e.current = currents.total;
+                    else if (e.from===2 && e.to===4) e.current = i2;
+                    else if (e.from===5 && e.to===3) e.current = i2;
+                });
+                rawPotentials[0] = 0; rawPotentials[1] = V;
+                rawPotentials[2] = V; rawPotentials[3] = 0;
+                rawPotentials[4] = V; rawPotentials[5] = 0; 
+            }
+            else if (state.circuitType === 'wheatstone' || state.circuitType === 'meter_bridge') {
+                let r1 = R1, r2 = R2, r3 = R3, r4 = R4;
+                if (state.circuitType === 'meter_bridge') {
+                    r3 = state.rw * state.sliderPos;
+                    r4 = state.rw * (1 - state.sliderPos);
+                }
+
+                const G1 = 1/r1, G2 = 1/r2, G3 = 1/r3, G4 = 1/r4, Gg = 1/Rg;
+                const A = G1 + G2 + Gg;
+                const B = -Gg;
+                const C = -Gg;
+                const D = G3 + G4 + Gg;
+                const det = A * D - B * C;
+                
+                const vE = (G1 * V * D - G3 * V * B) / det;
+                const vF = (A * G3 * V - C * G1 * V) / det;
+
+                currents.total = (V - vE)*G1 + (V - vF)*G3;
+                currents.ig = Math.abs(vE - vF) * Gg;
+
+                if (state.circuitType === 'wheatstone') {
+                    rawPotentials[0] = 0; rawPotentials[1] = V;
+                    rawPotentials[2] = V; rawPotentials[3] = 0;
+                    rawPotentials[4] = vE; rawPotentials[5] = vF;
+                    
+                    state.edges.forEach(e => {
+                        if (e.from===2 && e.to===4) e.current = (V - vE)*G1;
+                        else if (e.from===4 && e.to===3) e.current = (vE - 0)*G2;
+                        else if (e.from===2 && e.to===5) e.current = (V - vF)*G3;
+                        else if (e.from===5 && e.to===3) e.current = (vF - 0)*G4;
+                        else if (e.type==='galvanometer') e.current = (vE - vF)*Gg; // 符号付き
+                        else if (e.type==='battery') e.current = currents.total;
+                        else if (e.from===1 && e.to===2) e.current = currents.total;
+                        else if (e.from===3 && e.to===0) e.current = currents.total;
+                    });
+                } else {
+                    // メートルブリッジ (新しいトポロジー)
+                    // nodes: 0:Top, 1:a, 2:b, 3:Batt(+), 4:Batt(-), 5:c(Slider)
+                    rawPotentials[4] = 0;      // Batt(-)
+                    rawPotentials[3] = V;      // Batt(+)
+                    rawPotentials[1] = V;      // a (Batt+ と同電位)
+                    rawPotentials[2] = 0;      // b (Batt- と同電位)
+                    rawPotentials[0] = vE;     // Top (RとRxの間)
+                    rawPotentials[5] = vF;     // c (スライダー)
+                    
+                    state.edges.forEach(e => {
+                        if (e.resId==='r1') e.current = (V - vE)*G1; // 1(a) -> 0(Top)
+                        else if (e.resId==='r2') e.current = (vE - 0)*G2; // 0(Top) -> 2(b)
+                        else if (e.resId==='rw1') e.current = (V - vF)*G3; // 1(a) -> 5(c)
+                        else if (e.resId==='rw2') e.current = (vF - 0)*G4; // 5(c) -> 2(b)
+                        else if (e.type==='galvanometer') e.current = (vE - vF)*Gg; // 0(Top) -> 5(c)
+                        else if (e.from===1 && e.to===3) e.current = -currents.total; // a->Batt(+) は逆走
+                        else if (e.from===2 && e.to===4) e.current = currents.total; // b->Batt(-)
+                        else if (e.type==='battery') e.current = currents.total; // 4(Batt-) -> 3(Batt+)
+                    });
+                }
+            }
+            else if (state.circuitType === 'potentiometer') {
+                const V0 = V;
+                const Ex = state.voltage_ex;
+                const r1 = state.rw * state.sliderPos;
+                const r2 = state.rw * (1 - state.sliderPos);
+                
+                const G1 = 1/r1, G2 = 1/r2, Gg = 1/Rg;
+                const v5 = V0 - Ex; 
+                
+                const v6 = (V0 * G1 + v5 * Gg) / (G1 + G2 + Gg);
+                
+                currents.total = Math.abs((V0 - v6)*G1 + (v5 - v6)*Gg); 
+                currents.ig = Math.abs(v5 - v6) * Gg; 
+                
+                rawPotentials[0] = V0; rawPotentials[1] = 0;
+                rawPotentials[2] = V0; rawPotentials[3] = 0;
+                rawPotentials[4] = V0; rawPotentials[5] = v5;
+                rawPotentials[6] = v6;
+                
+                state.edges.forEach(e => {
+                    if (e.resId==='rw1') e.current = (V0 - v6)*G1; // 2->6
+                    else if (e.resId==='rw2') e.current = (v6 - 0)*G2; // 6->3
+                    else if (e.type==='galvanometer') e.current = (v5 - v6)*Gg; // 5->6
+                    else if (e.from===2 && e.to===4) e.current = (v5 - v6)*Gg; // 導線: L(2) -> Ex+(4)
+                    else if (e.type==='battery_ex') e.current = -(v5 - v6)*Gg; // 未知電池: Ex-(5) -> Ex+(4) (逆走)
+                    else if (e.from===0 && e.to===2) e.current = (V0 - v6)*G1 + (v5 - v6)*Gg; // V0+ -> L
+                    else if (e.from===1 && e.to===3) e.current = -(v6 - 0)*G2; // V0- -> R は逆走
+                    else if (e.type==='battery') e.current = (V0 - v6)*G1 + (v5 - v6)*Gg; // 1->0
+                });
+            }
+
+            // 基準電位 (GND) のオフセット計算
+            state.nodes = topo.nodes.map((n, i) => ({
+                ...n,
+                v: rawPotentials[i],
+                index: i
+            }));
+
+            if (state.gndNodeIndex >= state.nodes.length) {
+                state.gndNodeIndex = 0;
+            }
+            const gndOffset = state.nodes[state.gndNodeIndex].v;
+            
+            // オフセット適用
+            state.nodes.forEach(n => {
+                n.v = n.v - gndOffset;
+            });
+            // 削除: state.edges = topo.edges.map(e => ({ ...e })); (計算前に移動したため)
+            state.currents = currents;
+
+            // 地面の高さアニメーション
+            const targetY = -gndOffset;
+            groundPlane.position.y = targetY - 0.05;
+            gridHelper.position.y = targetY;
+        }
+
+        function updateDynamicNodes() {
+            const topo = topologies[state.circuitType];
+            const xPos = -5 + 10 * state.sliderPos; // スライダーの移動範囲を -5 から 5 に変更
+
+            if (state.circuitType === 'meter_bridge') {
+                topo.nodes[5].x = xPos; // node 'c' の X座標を更新
+            } 
+            else if (state.circuitType === 'potentiometer') {
+                topo.nodes[6].x = xPos;
+            }
+        }
+
+        function rebuildCircuit3D() {
+            while(circuitGroup.children.length > 0){ 
+                circuitGroup.remove(circuitGroup.children[0]); 
+            }
+            while(particleSystem.children.length > 0){ 
+                particleSystem.remove(particleSystem.children[0]); 
+            }
+            while(nodeLabels.children.length > 0){ 
+                nodeLabels.remove(nodeLabels.children[0]); 
+            }
+            paths = [];
+
+            const colorWire = 0x94a3b8;
+            const matWire = new THREE.MeshStandardMaterial({ color: colorWire, roughness: 0.3, metalness: 0.8 });
+
+            const createPipe = (p1, p2, colorHex, radius=0.15) => {
+                const distance = p1.distanceTo(p2);
+                if (distance < 0.01) return new THREE.Group();
+                const geometry = new THREE.CylinderGeometry(radius, radius, distance, 12);
+                const material = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.3, metalness: 0.8 });
+                const mesh = new THREE.Mesh(geometry, material);
+                const midPoint = new THREE.Vector3().lerpVectors(p1, p2, 0.5);
+                mesh.position.copy(midPoint);
+                mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3().subVectors(p2, p1).normalize());
+                mesh.castShadow = true;
+                return mesh;
+            };
+
+            // ノード(接点)とラベルの描画
+            state.nodes.forEach(node => {
+                const pos = new THREE.Vector3(node.x, node.v, node.z);
+                const isGnd = (node.index === state.gndNodeIndex);
+                
+                // ノード球体
+                const sphereGeo = new THREE.SphereGeometry(0.3, 16, 16);
+                const sphereMat = new THREE.MeshStandardMaterial({ 
+                    color: isGnd ? 0x22c55e : (node.isDynamic ? 0xa855f7 : 0xf8fafc), // 色を少し明るく
+                    emissive: isGnd ? 0x15803d : 0x000000,
+                    roughness: 0.2, metalness: 1.0 
+                });
+                const sphere = new THREE.Mesh(sphereGeo, sphereMat);
+                sphere.position.copy(pos);
+                sphere.userData = { isNode: true, nodeIndex: node.index };
+                circuitGroup.add(sphere);
+                
+                // 接地マークを描画 (GNDの場合)
+                if (isGnd) {
+                    const gndIconMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide });
+                    const bar1 = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.1), gndIconMat);
+                    bar1.position.set(pos.x, pos.y - 0.4, pos.z);
+                    bar1.rotation.x = -Math.PI / 2;
+                    const bar2 = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.1), gndIconMat);
+                    bar2.position.set(pos.x, pos.y - 0.6, pos.z);
+                    bar2.rotation.x = -Math.PI / 2;
+                    const bar3 = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.1), gndIconMat);
+                    bar3.position.set(pos.x, pos.y - 0.8, pos.z);
+                    bar3.rotation.x = -Math.PI / 2;
+                    circuitGroup.add(bar1, bar2, bar3);
+                }
+
+                // テキストラベル (スプライト) - キャンバスサイズを大きくして見切れを防ぐ
+                const canvas = document.createElement('canvas');
+                canvas.width = 256; canvas.height = 128; // サイズを倍に
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = isGnd ? '#4ade80' : (node.isDynamic ? '#c084fc' : '#ffffff'); // より明るい色に
+                ctx.font = 'bold 36px Inter';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                // 影をつけて視認性向上
+                ctx.shadowColor = "rgba(0,0,0,0.8)";
+                ctx.shadowBlur = 4;
+                ctx.shadowOffsetX = 2;
+                ctx.shadowOffsetY = 2;
+                ctx.fillText(node.name + (isGnd ? ' (GND)' : ''), 128, 40);
+                ctx.font = '28px Inter';
+                ctx.fillText(node.v.toFixed(2) + ' V', 128, 80);
+                
+                const texture = new THREE.CanvasTexture(canvas);
+                const spriteMat = new THREE.SpriteMaterial({ map: texture, depthTest: false });
+                const sprite = new THREE.Sprite(spriteMat);
+                sprite.position.copy(pos).add(new THREE.Vector3(0, 1.2, 0)); // 少し上へ移動
+                sprite.scale.set(3, 1.5, 1); // スケール調整
+                nodeLabels.add(sprite);
+            });
+
+            // エッジ(配線・素子)の描画
+            state.edges.forEach(edge => {
+                const nodeA = state.nodes[edge.from];
+                const nodeB = state.nodes[edge.to];
+                const pA = new THREE.Vector3(nodeA.x, nodeA.v, nodeA.z);
+                const pB = new THREE.Vector3(nodeB.x, nodeB.v, nodeB.z);
+                
+                let path = new THREE.CurvePath();
+
+                if (edge.type === 'battery') {
+                    // 電源: 2D平面上の中心から垂直に電位を上げる
+                    const center2D = new THREE.Vector3((nodeA.x + nodeB.x)/2, 0, (nodeA.z + nodeB.z)/2);
+                    const pCenterA = new THREE.Vector3(center2D.x, nodeA.v, center2D.z);
+                    const pCenterB = new THREE.Vector3(center2D.x, nodeB.v, center2D.z);
+                    
+                    circuitGroup.add(createPipe(pA, pCenterA, colorWire, 0.2));
+                    circuitGroup.add(createPipe(pCenterA, pCenterB, 0x3b82f6, 0.4)); // 青色の太いポンプ
+                    circuitGroup.add(createPipe(pCenterB, pB, colorWire, 0.2));
+                    
+                    path.add(new THREE.LineCurve3(pA, pCenterA));
+                    path.add(new THREE.LineCurve3(pCenterA, pCenterB));
+                    path.add(new THREE.LineCurve3(pCenterB, pB));
+                } 
+                else if (edge.type === 'wire') {
+                    circuitGroup.add(createPipe(pA, pB, colorWire, 0.2));
+                    path.add(new THREE.LineCurve3(pA, pB));
+                }
+                else if (edge.type === 'resistor') {
+                    // 抵抗: 中央部分だけでスロープを作る
+                    const pStart = new THREE.Vector3().lerpVectors(pA, new THREE.Vector3(pB.x, pA.y, pB.z), 0.3);
+                    const pEnd = new THREE.Vector3().lerpVectors(pB, new THREE.Vector3(pA.x, pB.y, pA.z), 0.3);
+                    
+                    circuitGroup.add(createPipe(pA, pStart, colorWire, 0.2));
+                    circuitGroup.add(createPipe(pStart, pEnd, edge.color, 0.3));
+                    circuitGroup.add(createPipe(pEnd, pB, colorWire, 0.2));
+                    
+                    path.add(new THREE.LineCurve3(pA, pStart));
+                    path.add(new THREE.LineCurve3(pStart, pEnd));
+                    path.add(new THREE.LineCurve3(pEnd, pB));
+                }
+                else if (edge.type === 'slidewire') {
+                    // 一様な抵抗線 (全体が斜面)
+                    circuitGroup.add(createPipe(pA, pB, edge.color, 0.25));
+                    path.add(new THREE.LineCurve3(pA, pB));
+                }
+                else if (edge.type === 'galvanometer') {
+                    // 検流計 (中央にメーター球体)
+                    circuitGroup.add(createPipe(pA, pB, colorWire, 0.2));
+                    path.add(new THREE.LineCurve3(pA, pB));
+                    
+                    const center = new THREE.Vector3().lerpVectors(pA, pB, 0.5);
+                    const isBalanced = edge.current < 0.005;
+                    const gColor = isBalanced ? 0x22c55e : edge.color; 
+                    const gMesh = new THREE.Mesh(
+                        new THREE.SphereGeometry(0.5, 16, 16),
+                        new THREE.MeshPhysicalMaterial({ color: gColor, transparent: true, opacity: 0.8, emissive: isBalanced ? 0x15803d : 0 })
+                    );
+                    gMesh.position.copy(center);
+                    circuitGroup.add(gMesh);
+                }
+                else if (edge.type === 'battery_ex') {
+                    // 未知の電池
+                    const center2D = new THREE.Vector3((nodeA.x + nodeB.x)/2, 0, (nodeA.z + nodeB.z)/2);
+                    const pCenterA = new THREE.Vector3(center2D.x, nodeA.v, center2D.z);
+                    const pCenterB = new THREE.Vector3(center2D.x, nodeB.v, center2D.z);
+                    
+                    circuitGroup.add(createPipe(pA, pCenterA, colorWire, 0.2));
+                    circuitGroup.add(createPipe(pCenterA, pCenterB, 0x22c55e, 0.4)); // 緑色のポンプ
+                    circuitGroup.add(createPipe(pCenterB, pB, colorWire, 0.2));
+                    
+                    path.add(new THREE.LineCurve3(pA, pCenterA));
+                    path.add(new THREE.LineCurve3(pCenterA, pCenterB));
+                    path.add(new THREE.LineCurve3(pCenterB, pB));
+                }
+
+                // 流れるパーティクルの生成
+                const actualCurrent = edge.current || 0;
+                const absCurrent = Math.abs(actualCurrent);
+                
+                // 電流が0に近い場合(ブリッジ平衡時の検流計など)は表示しない
+                if (absCurrent > 0.001) {
+                    const pathLength = path.getLength();
+                    // パスの長さに応じてパーティクル数を調整
+                    const numParticles = Math.max(3, Math.floor(pathLength * 1.5));
+                    
+                    // 電流の符号によって進行方向を決定
+                    const isReversed = actualCurrent < 0;
+                    
+                    for (let i = 0; i < numParticles; i++) {
+                        const pGeo = new THREE.SphereGeometry(0.25, 8, 8);
+                        
+                        const pMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+                        const particle = new THREE.Mesh(pGeo, pMat);
+                        
+                        // 実速度を揃えるための計算 (電流に応じたベース速度をパス長で割る)
+                        let baseVelocity = absCurrent * 0.04;
+                        baseVelocity = Math.max(0.015, Math.min(baseVelocity, 0.1)); // 速度の上下限
+                        const speed = baseVelocity / Math.max(pathLength, 0.1);
+
+                        particle.userData = {
+                            path: path,
+                            progress: i / numParticles,
+                            speed: speed,
+                            isReversed: isReversed
+                        };
+                        particleSystem.add(particle);
+                    }
+                }
+            });
+        }
+
+        function draw2DCircuit() {
+            const canvas = document.getElementById('circuit-2d-canvas');
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width; const H = canvas.height;
+            ctx.clearRect(0, 0, W, H);
+            
+            // 背景
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, W, H);
+
+            // ノード座標の正規化マッピング (3D座標 -> 2Dキャンバス)
+            const mapX = (x) => W/2 + x * 20;
+            const mapZ = (z) => H/2 + z * 15;
+
+            // エッジ描画
+            state.edges.forEach(edge => {
+                const nA = state.nodes[edge.from];
+                const nB = state.nodes[edge.to];
+                const x1 = mapX(nA.x); const y1 = mapZ(nA.z);
+                const x2 = mapX(nB.x); const y2 = mapZ(nB.z);
+                
+                const midX = (x1 + x2) / 2;
+                const midY = (y1 + y2) / 2;
+                const dx = x2 - x1; const dy = y2 - y1;
+                const len = Math.sqrt(dx*dx + dy*dy);
+                const nx = dx/len; const ny = dy/len;
+                const px = -ny; const py = nx; // 垂直ベクトル
+                
+                if (edge.type === 'wire') {
+                    ctx.strokeStyle = '#64748b';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+                } 
+                else if (edge.type === 'battery') {
+                    ctx.strokeStyle = '#64748b';
+                    ctx.lineWidth = 2;
+                    const gap = 8;
+                    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(midX - nx*gap, midY - ny*gap); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(midX + nx*gap, midY + ny*gap); ctx.lineTo(x2, y2); ctx.stroke();
+                    
+                    // 電池記号 (+長, -短)
+                    ctx.strokeStyle = '#3b82f6';
+                    ctx.lineWidth = 4;
+                    const pPosX = midX + nx*3; const pPosY = midY + ny*3;
+                    ctx.beginPath(); ctx.moveTo(pPosX + px*12, pPosY + py*12); ctx.lineTo(pPosX - px*12, pPosY - py*12); ctx.stroke();
+                    ctx.lineWidth = 6;
+                    const pNegX = midX - nx*3; const pNegY = midY - ny*3;
+                    ctx.beginPath(); ctx.moveTo(pNegX + px*6, pNegY + py*6); ctx.lineTo(pNegX - px*6, pNegY - py*6); ctx.stroke();
+                }
+                else if (edge.type === 'resistor') {
+                    ctx.strokeStyle = '#64748b';
+                    ctx.lineWidth = 2;
+                    const resLen = 16; // 長方形の半分の長さ
+                    const resWidth = 6; // 長方形の半分の幅
+                    
+                    const startResX = midX - nx*resLen; const startResY = midY - ny*resLen;
+                    const endResX = midX + nx*resLen; const endResY = midY + ny*resLen;
+                    
+                    // 導線部分
+                    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(startResX, startResY); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(endResX, endResY); ctx.lineTo(x2, y2); ctx.stroke();
+                    
+                    // 長方形（抵抗）
+                    ctx.strokeStyle = edge.color === 0xf43f5e ? '#f43f5e' : 
+                                      edge.color === 0xf97316 ? '#f97316' : 
+                                      edge.color === 0x10b981 ? '#10b981' : '#3b82f6';
+                    ctx.lineWidth = 2;
+                    
+                    // 回転を考慮して長方形を描画
+                    ctx.save();
+                    ctx.translate(midX, midY);
+                    ctx.rotate(Math.atan2(dy, dx));
+                    // 塗りつぶしを追加して見やすく
+                    ctx.fillStyle = '#1e293b'; 
+                    ctx.fillRect(-resLen, -resWidth, resLen*2, resWidth*2);
+                    ctx.strokeRect(-resLen, -resWidth, resLen*2, resWidth*2);
+                    ctx.restore();
+                }
+                else if (edge.type === 'slidewire') {
+                    // 一様な抵抗線 (太い直線)
+                    ctx.strokeStyle = edge.color === 0x10b981 ? '#10b981' : (edge.color === 0x3b82f6 ? '#3b82f6' : '#94a3b8');
+                    ctx.lineWidth = 4;
+                    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+                }
+                else if (edge.type === 'galvanometer') {
+                    // 検流計
+                    ctx.strokeStyle = '#64748b';
+                    ctx.lineWidth = 2.5;
+                    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+                    
+                    ctx.fillStyle = '#1e293b';
+                    ctx.beginPath(); ctx.arc(midX, midY, 10, 0, Math.PI*2); ctx.fill();
+                    ctx.strokeStyle = (edge.current < 0.005) ? '#22c55e' : '#a855f7';
+                    ctx.stroke();
+                    
+                    ctx.fillStyle = (edge.current < 0.005) ? '#22c55e' : '#a855f7';
+                    ctx.font = 'bold 12px Inter';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('G', midX, midY);
+                }
+                else if (edge.type === 'battery_ex') {
+                    // 未知の電池
+                    ctx.strokeStyle = '#64748b';
+                    ctx.lineWidth = 2;
+                    const gap = 8;
+                    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(midX - nx*gap, midY - ny*gap); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(midX + nx*gap, midY + ny*gap); ctx.lineTo(x2, y2); ctx.stroke();
+                    
+                    ctx.strokeStyle = '#22c55e';
+                    ctx.lineWidth = 3;
+                    const pPosX = midX + nx*3; const pPosY = midY + ny*3;
+                    ctx.beginPath(); ctx.moveTo(pPosX + px*10, pPosY + py*10); ctx.lineTo(pPosX - px*10, pPosY - py*10); ctx.stroke();
+                    ctx.lineWidth = 5;
+                    const pNegX = midX - nx*3; const pNegY = midY - ny*3;
+                    ctx.beginPath(); ctx.moveTo(pNegX + px*5, pNegY + py*5); ctx.lineTo(pNegX - px*5, pNegY - py*5); ctx.stroke();
+                }
+            });
+
+            // ノード描画
+            state.nodes.forEach((node, idx) => {
+                const x = mapX(node.x);
+                const y = mapZ(node.z);
+                const isGnd = (idx === state.gndNodeIndex);
+                
+                ctx.fillStyle = isGnd ? '#22c55e' : (node.isDynamic ? '#a855f7' : '#e2e8f0');
+                ctx.beginPath();
+                ctx.arc(x, y, 5, 0, Math.PI * 2);
+                ctx.fill();
+                
+                if (isGnd) {
+                    ctx.strokeStyle = '#22c55e';
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath(); ctx.moveTo(x-6, y+8); ctx.lineTo(x+6, y+8); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(x-4, y+11); ctx.lineTo(x+4, y+11); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(x-2, y+14); ctx.lineTo(x+2, y+14); ctx.stroke();
+                }
+                
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = '10px Inter';
+                ctx.textAlign = 'left';
+                ctx.fillText(node.name, x + 8, y + 4);
+
+                // ノードクリック領域の保存 (後でクリック判定に使う)
+                node._2dHitbox = { x, y, r: 15 };
+            });
+        }
+
+        function updateUI() {
+            document.getElementById('val-voltage').textContent = state.voltage.toFixed(1) + ' V';
+            document.getElementById('val-ex').textContent = state.voltage_ex.toFixed(1) + ' V';
+            document.getElementById('val-r1').textContent = state.r1.toFixed(1) + ' Ω';
+            document.getElementById('val-r2').textContent = state.r2.toFixed(1) + ' Ω';
+            document.getElementById('val-r3').textContent = state.r3.toFixed(1) + ' Ω';
+            document.getElementById('val-r4').textContent = state.r4.toFixed(1) + ' Ω';
+            document.getElementById('val-pos').textContent = Math.round(state.sliderPos * 100) + ' %';
+            
+            document.getElementById('val-i-total').textContent = state.currents.total.toFixed(2) + ' A';
+            
+            const igContainer = document.getElementById('ig-container');
+            if (state.currents.ig !== undefined) {
+                igContainer.classList.remove('hidden');
+                const igVal = state.currents.ig;
+                const igSpan = document.getElementById('val-ig');
+                igSpan.textContent = igVal.toFixed(3) + ' A';
+                
+                if (igVal < 0.005) {
+                    igContainer.classList.add('bg-green-900/40', 'border-green-500');
+                    igContainer.classList.remove('bg-purple-900/30', 'border-purple-500/30');
+                    igSpan.classList.add('text-green-400');
+                    igSpan.classList.remove('text-purple-300');
+                } else {
+                    igContainer.classList.remove('bg-green-900/40', 'border-green-500');
+                    igContainer.classList.add('bg-purple-900/30', 'border-purple-500/30');
+                    igSpan.classList.remove('text-green-400');
+                    igSpan.classList.add('text-purple-300');
+                }
+            } else {
+                igContainer.classList.add('hidden');
+            }
+        }
+
+        function updateSimulation() {
+            solveCircuit();
+            rebuildCircuit3D();
+            draw2DCircuit();
+            updateUI();
+        }
+
+        function setupUIHandlers() {
+            const bindSlider = (id, stateKey) => {
+                document.getElementById(id).addEventListener('input', (e) => {
+                    state[stateKey] = parseFloat(e.target.value);
+                    updateSimulation();
+                });
+            };
+            bindSlider('slider-voltage', 'voltage');
+            bindSlider('slider-ex', 'voltage_ex');
+            bindSlider('slider-r1', 'r1');
+            bindSlider('slider-r2', 'r2');
+            bindSlider('slider-r3', 'r3');
+            bindSlider('slider-r4', 'r4');
+            bindSlider('slider-pos', 'sliderPos');
+
+            // リセットボタンの処理追加
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                state.voltage = 5.0;
+                state.voltage_ex = 2.5;
+                state.r1 = 5.0;
+                state.r2 = 5.0;
+                state.r3 = 5.0;
+                state.r4 = 5.0;
+                state.sliderPos = 0.5;
+                
+                document.getElementById('slider-voltage').value = 5.0;
+                document.getElementById('slider-ex').value = 2.5;
+                document.getElementById('slider-r1').value = 5.0;
+                document.getElementById('slider-r2').value = 5.0;
+                document.getElementById('slider-r3').value = 5.0;
+                document.getElementById('slider-r4').value = 5.0;
+                document.getElementById('slider-pos').value = 0.5;
+                
+                updateSimulation();
+            });
+
+            // 回路切り替えボタン
+            document.querySelectorAll('.circuit-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    document.querySelectorAll('.circuit-btn').forEach(b => {
+                        b.classList.remove('active', 'bg-blue-600');
+                        b.classList.add('bg-slate-700');
+                    });
+                    e.target.classList.add('active', 'bg-blue-600');
+                    e.target.classList.remove('bg-slate-700');
+                    
+                    state.circuitType = e.target.dataset.type;
+                    state.gndNodeIndex = 0; 
+                    
+                    const show = (id) => document.getElementById(id).classList.remove('hidden');
+                    const hide = (id) => document.getElementById(id).classList.add('hidden');
+                    
+                    hide('ex-container'); hide('r2-container'); hide('r3-container'); 
+                    hide('r4-container'); hide('slider-pos-container'); hide('v-container');
+                    
+                    document.getElementById('legend-galvano').style.display = 'none';
+                    document.getElementById('legend-battery-ex').style.display = 'none';
+
+                    if (state.circuitType === 'simple') {
+                        show('v-container');
+                    } else if (state.circuitType === 'series' || state.circuitType === 'parallel') {
+                        show('v-container'); show('r2-container');
+                    } else if (state.circuitType === 'wheatstone') {
+                        show('v-container'); show('r2-container'); show('r3-container'); show('r4-container');
+                        document.getElementById('legend-galvano').style.display = 'flex';
+                    } else if (state.circuitType === 'meter_bridge') {
+                        show('v-container'); show('r2-container'); show('slider-pos-container');
+                        document.getElementById('legend-galvano').style.display = 'flex';
+                    } else if (state.circuitType === 'potentiometer') {
+                        show('v-container'); show('ex-container'); show('slider-pos-container');
+                        document.getElementById('label-v').innerHTML = 'メイン電源 <span class="italic text-cyan-300">V0</span>';
+                        document.getElementById('legend-galvano').style.display = 'flex';
+                        document.getElementById('legend-battery-ex').style.display = 'flex';
+                    }
+
+                    if(state.circuitType !== 'potentiometer') {
+                        document.getElementById('label-v').innerHTML = '電源電圧 <span class="italic text-cyan-300">V</span>';
+                    }
+
+                    updateSimulation();
+                });
+            });
+
+            // 2Dキャンバス上でのクリック（GND切り替え）
+            const canvas = document.getElementById('circuit-2d-canvas');
+            canvas.addEventListener('click', (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                const x = (e.clientX - rect.left) * scaleX;
+                const y = (e.clientY - rect.top) * scaleY;
+
+                state.nodes.forEach(node => {
+                    const h = node._2dHitbox;
+                    if (h) {
+                        const dx = x - h.x; const dy = y - h.y;
+                        if (dx*dx + dy*dy <= h.r*h.r) {
+                            state.gndNodeIndex = node.index;
+                            updateSimulation();
+                        }
+                    }
+                });
+            });
+        }
+
+        function onPointerDown(event) {
+            // 3D空間のノードクリック判定
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+
+            const intersects = raycaster.intersectObjects(circuitGroup.children);
+            for (let i = 0; i < intersects.length; i++) {
+                if (intersects[i].object.userData.isNode) {
+                    state.gndNodeIndex = intersects[i].object.userData.nodeIndex;
+                    updateSimulation();
+                    break;
+                }
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+
+            // パーティクルの進行
+            particleSystem.children.forEach(particle => {
+                const data = particle.userData;
+                // isReversedフラグによって進行方向を変える（電位の高い方から低い方へ流れるように）
+                if (data.isReversed) {
+                    data.progress -= data.speed;
+                    if (data.progress < 0) data.progress = 1;
+                } else {
+                    data.progress += data.speed;
+                    if (data.progress > 1) data.progress = 0;
+                }
+                
+                const position = data.path.getPointAt(data.progress);
+                particle.position.copy(position);
+            });
+
+            // ノードラベルを常にカメラに向ける
+            nodeLabels.children.forEach(sprite => {
+                sprite.quaternion.copy(camera.quaternion);
+            });
+
+            renderer.render(scene, camera);
+        }
+
+        // 実行開始
+        window.onload = init;
+    </script>
+</body>
+</html>
